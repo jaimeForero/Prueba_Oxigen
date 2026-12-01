@@ -1,0 +1,145 @@
+name: nova-spark-core CI
+
+# Runs on every Pull Request to main that touches the library, and is reused by
+# nova-spark-core-release.yml as a gate before anything is versioned or published.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "nova-spark-core/**"
+      - ".github/workflows/nova-spark-core-*.yml"
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-spark-core-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  POETRY_VERSION: "2.4.3"
+  PYTHON_VERSION: "3.10" # Databricks Runtime 14.3 LTS
+
+jobs:
+  pr-title:
+    name: Conventional Commit PR title
+    # PRs are squash-merged, so the PR title becomes the commit that drives SemVer.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PR title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._/-]+\))?!?: .+'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error title=PR title is not a Conventional Commit::'$TITLE' -> use e.g. 'feat(ingestion): add RowHashRule' or 'fix!: ...' for breaking changes"
+            exit 1
+          fi
+
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nova-spark-core
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: poetry
+          cache-dependency-path: nova-spark-core/poetry.lock
+
+      - name: Check pyproject.toml and poetry.lock are consistent
+        run: poetry check --lock
+
+      - name: Install dev tools only
+        run: poetry install --no-interaction --only dev --no-root
+
+      - name: Ruff lint
+        run: poetry run ruff check --output-format=github .
+
+      - name: Ruff format
+        run: poetry run ruff format --check .
+
+  test:
+    name: Unit tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nova-spark-core
+    strategy:
+      fail-fast: false
+      matrix:
+        # Python versions of the Databricks LTS runtimes we support:
+        # 14.3 LTS -> 3.10, 15.4 LTS -> 3.11 (both ship Spark 3.5)
+        python-version: ["3.10", "3.11"]
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Java for local Spark
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: poetry
+          cache-dependency-path: nova-spark-core/poetry.lock
+
+      - name: Install dependencies
+        run: poetry install --no-interaction
+
+      - name: Run unit tests with coverage gate
+        run: >
+          poetry run pytest
+          --cov --cov-report=term-missing --cov-report=xml
+          --junitxml=reports/junit.xml
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nova-spark-core-test-reports-py${{ matrix.python-version }}
+          path: |
+            nova-spark-core/reports/junit.xml
+            nova-spark-core/coverage.xml
+          retention-days: 14
+
+  build:
+    name: Build package
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: nova-spark-core
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build wheel and sdist
+        run: poetry build
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v5
+        with:
+          name: nova-spark-core-dist
+          path: nova-spark-core/dist/
+          retention-days: 7

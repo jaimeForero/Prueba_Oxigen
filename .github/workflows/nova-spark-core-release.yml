@@ -1,0 +1,127 @@
+name: nova-spark-core Release
+
+# On every merge to main that touches the library:
+#   1. Re-run the full CI as a gate.
+#   2. Compute the next SemVer version from Conventional Commits since the last
+#      nova-spark-core-vX.Y.Z tag (python-semantic-release; only commits touching
+#      nova-spark-core/ count); bump pyproject.toml + CHANGELOG.md, commit and tag locally.
+#   3. Build the wheel with `poetry build` and publish it to the private registry.
+#   4. Only then push the release commit + tag and create the GitHub Release.
+# If no commit since the last tag is releasable (only ci:/docs:/chore:...), nothing happens.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "nova-spark-core/**"
+      - ".github/workflows/nova-spark-core-*.yml"
+  workflow_dispatch: # manual re-run from the Actions tab
+
+permissions:
+  contents: read
+
+# Releases must never run in parallel or be cancelled half-way.
+concurrency:
+  group: nova-spark-core-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  POETRY_VERSION: "2.4.3"
+  PSR_VERSION: "10.7.0"
+  PYTHON_VERSION: "3.10"
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/nova-spark-core-ci.yml
+
+  release:
+    name: Version, build & publish
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release # holds the registry credentials; can require approval
+    permissions:
+      contents: write # push the release commit/tag and create the GitHub Release
+    defaults:
+      run:
+        working-directory: nova-spark-core
+    steps:
+      # If main is protected, use a GitHub App token allowed to bypass the rule
+      # (actions/create-github-app-token) instead of the default GITHUB_TOKEN.
+      - name: Checkout main with full history and tags
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Pin the branch to the commit that triggered this run
+        run: git reset --hard "${GITHUB_SHA}"
+
+      - name: Install Poetry
+        run: pipx install "poetry==${POETRY_VERSION}"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install python-semantic-release
+        run: pip install "python-semantic-release==${PSR_VERSION}"
+
+      - name: Compute next version, update CHANGELOG, commit and tag (local only)
+        id: semver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_COMMIT_AUTHOR: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+        run: semantic-release -v version --no-push --no-vcs-release
+
+      - name: Skip if main moved meanwhile (the newer run will release these commits)
+        id: guard
+        if: steps.semver.outputs.released == 'true'
+        run: |
+          remote_sha="$(git ls-remote origin "refs/heads/${GITHUB_REF_NAME}" | cut -f1)"
+          if [[ "$remote_sha" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main advanced to ${remote_sha}; skipping this release run."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build wheel and sdist
+        if: steps.guard.outputs.proceed == 'true'
+        run: poetry build
+
+      - name: Publish to private registry
+        if: steps.guard.outputs.proceed == 'true'
+        env:
+          # Without these the script runs `poetry publish --dry-run` (simulation).
+          REGISTRY_URL: ${{ vars.PRIVATE_REGISTRY_URL }}
+          REGISTRY_USERNAME: ${{ secrets.PRIVATE_REGISTRY_USERNAME }}
+          REGISTRY_TOKEN: ${{ secrets.PRIVATE_REGISTRY_TOKEN }}
+        run: ./scripts/publish.sh
+
+      - name: Push release commit and tag
+        if: steps.guard.outputs.proceed == 'true'
+        env:
+          TAG: ${{ steps.semver.outputs.tag }}
+        run: git push --atomic origin "HEAD:${GITHUB_REF_NAME}" "$TAG"
+
+      - name: Create GitHub Release with the built artifacts
+        if: steps.guard.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.semver.outputs.tag }}
+          NOTES: ${{ steps.semver.outputs.release_notes }}
+        run: gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes "$NOTES"
+
+      - name: Job summary
+        if: always()
+        env:
+          RELEASED: ${{ steps.semver.outputs.released }}
+          VERSION: ${{ steps.semver.outputs.version }}
+          PREVIOUS: ${{ steps.semver.outputs.previous_version }}
+        run: |
+          if [[ "$RELEASED" == "true" ]]; then
+            echo "### nova-spark-core ${PREVIOUS} → ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### No releasable changes in nova-spark-core (only ci/docs/chore/test commits)" >> "$GITHUB_STEP_SUMMARY"
+          fi

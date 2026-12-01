@@ -40,3 +40,36 @@ branch = true
 fail_under = 90
 show_missing = true
 exclude_also = ["raise NotImplementedError"]
+
+# --------------------------------------------------------------------------- release
+# Next version is computed from Conventional Commits since the last nova-spark-core-vX.Y.Z tag:
+#   fix:/perf: -> PATCH · feat: -> MINOR · "!" or "BREAKING CHANGE:" footer -> MAJOR
+# Monorepo: run from this folder; only commits that touch files in it count.
+
+[tool.semantic_release]
+version_toml = ["pyproject.toml:tool.poetry.version"]
+tag_format = "nova-spark-core-v{version}"
+commit_parser = "conventional-monorepo"
+commit_message = "chore(release): nova-spark-core v{version} [skip ci]"
+allow_zero_version = false
+major_on_zero = false
+
+[tool.semantic_release.commit_parser_options]
+path_filters = ["."]
+
+[tool.semantic_release.branches.main]
+match = "main"
+prerelease = false
+
+[tool.semantic_release.changelog]
+mode = "update"
+insertion_flag = "<!-- version list -->"
+# Keep the changelog focused on what consumers care about.
+exclude_commit_patterns = ['''^(chore|ci|test|style|build)(\(.*\))?!?:''']
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "CHANGELOG.md"
+
+[tool.semantic_release.remote]
+type = "github"
+token = { env = "GH_TOKEN" }
