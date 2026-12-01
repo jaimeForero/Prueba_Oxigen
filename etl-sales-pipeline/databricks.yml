@@ -1,0 +1,35 @@
+bundle:
+  name: etl-sales-pipeline
+
+artifacts:
+  whl:
+    type: whl
+    build: poetry build
+
+targets:
+  staging:
+    mode: development
+    workspace:
+      host: ${DATABRICKS_STAGING_HOST}
+  prod:
+    mode: production
+    workspace:
+      host: ${DATABRICKS_PROD_HOST}
+
+resources:
+  jobs:
+    sales_bronze_ingestion:
+      name: "[${bundle.target}] Sales Incremental Ingestion"
+      tasks:
+        - task_key: ingest_sales
+          python_wheel_task:
+            package_name: etl_sales
+            entry_point: run_pipeline
+          libraries:
+            - whl: ./dist/*.whl
+          job_clusters:
+            - job_cluster_key: default_cluster
+              new_cluster:
+                spark_version: "14.3.x-scala2.12"
+                node_type_id: "i3.xlarge"
+                num_workers: 2

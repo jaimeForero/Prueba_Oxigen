@@ -1,0 +1,19 @@
+[tool.poetry]
+name = "nova-spark-core"
+version = "1.2.0"
+description = "Core ingestion and schema utilities for NovaRetail Data Platform"
+authors = ["Data Platform Team <data-platform@novaretail.example>"]
+readme = "README.md"
+packages = [{include = "nova_spark_core"}]
+
+[tool.poetry.dependencies]
+python = "^3.10"
+pyspark = "^3.5.0"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+ruff = "^0.4.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

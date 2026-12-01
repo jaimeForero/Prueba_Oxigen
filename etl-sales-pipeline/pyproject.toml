@@ -1,0 +1,20 @@
+[tool.poetry]
+name = "etl-sales-pipeline"
+version = "0.4.2"
+description = "Incremental sales ingestion pipeline for Medallion architecture"
+authors = ["Data Engineering <data-eng@novaretail.example>"]
+packages = [{include = "etl_sales"}]
+
+[tool.poetry.dependencies]
+python = "^3.10"
+pyspark = "^3.5.0"
+# En un entorno real apuntaría al registro privado; para el starter kit se usa path local o versión simulada
+nova-spark-core = {path = "../nova-spark-core", develop = false}
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+ruff = "^0.4.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
