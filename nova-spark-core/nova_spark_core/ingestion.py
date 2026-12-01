@@ -1,14 +1,12 @@
 from abc import ABC, abstractmethod
+
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 
 def normalize_column_names(df: DataFrame) -> DataFrame:
     """Normalizes DataFrame column names to lowercase snake_case."""
-    renamed = {
-        col_name: col_name.strip().lower().replace(" ", "_")
-        for col_name in df.columns
-    }
+    renamed = {col_name: col_name.strip().lower().replace(" ", "_") for col_name in df.columns}
     return df.withColumnsRenamed(renamed)
 
 

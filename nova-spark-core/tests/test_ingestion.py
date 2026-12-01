@@ -1,5 +1,6 @@
 import pytest
 from pyspark.sql import SparkSession
+
 from nova_spark_core.ingestion import (
     IngestionEnricher,
     SourceAuditRule,
@@ -10,11 +11,7 @@ from nova_spark_core.ingestion import (
 
 @pytest.fixture(scope="session")
 def spark():
-    return (
-        SparkSession.builder.master("local[1]")
-        .appName("nova-spark-core-tests")
-        .getOrCreate()
-    )
+    return SparkSession.builder.master("local[1]").appName("nova-spark-core-tests").getOrCreate()
 
 
 def test_normalize_column_names(spark):
