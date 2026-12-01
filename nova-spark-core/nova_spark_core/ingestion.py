@@ -42,6 +42,37 @@ class SourceAuditRule(EnrichmentRule):
         )
 
 
+class RowHashRule(EnrichmentRule):
+    """Adds a deterministic SHA-256 hash of a configurable list of columns.
+
+    Intended as a deduplication / change-detection (CDC) key in Bronze and Silver layers.
+
+    Values are cast to string and serialized as a JSON array before hashing. Unlike a plain
+    ``concat_ws`` this encoding is unambiguous: NULL, ``""`` and ``"null"`` hash differently,
+    and values containing separator-like characters cannot collide
+    (e.g. ``("a||", "b")`` vs ``("a", "||b")``).
+
+    The hash depends only on the values and on the order of ``columns``, not on column names
+    or Spark types, so renames and widening type changes (int -> long) keep hashes stable.
+    Timestamps are rendered in the session time zone: keep ``spark.sql.session.timeZone``
+    fixed (e.g. UTC) across jobs that compare hashes.
+    """
+
+    def __init__(self, columns: list[str], output_column: str = "_row_hash") -> None:
+        if not columns:
+            raise ValueError("RowHashRule requires at least one column to hash.")
+        self.columns = list(columns)
+        self.output_column = output_column
+
+    def apply(self, df: DataFrame) -> DataFrame:
+        missing = [col_name for col_name in self.columns if col_name not in df.columns]
+        if missing:
+            raise ValueError(f"RowHashRule: columns not found in DataFrame: {missing}")
+
+        payload = F.to_json(F.array(*[F.col(c).cast("string") for c in self.columns]))
+        return df.withColumn(self.output_column, F.sha2(payload, 256))
+
+
 class IngestionEnricher:
     """Applies a sequence of EnrichmentRule instances without modifying core logic."""
 

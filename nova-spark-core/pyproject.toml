@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "nova-spark-core"
-version = "1.2.0"
+version = "1.3.0"
 description = "Core ingestion and schema utilities for NovaRetail Data Platform"
 authors = ["Data Platform Team <data-platform@novaretail.example>"]
 readme = "README.md"
